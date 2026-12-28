@@ -1,0 +1,11 @@
+{
+  "id": "accesstag-ada-auditor",
+  "name": "AccessTag ADA PDF & WCAG Auditor",
+  "version": "1.0.0",
+  "minAppVersion": "1.4.0",
+  "description": "Offline ISO 14289-1 (PDF/UA-1) and WCAG 2.2 AA accessibility auditor for vault PDFs and Markdown notes powered by an embedded 0-import Wasm64 formal proof kernel.",
+  "author": "Neuramance, LLC",
+  "authorUrl": "https://accesstag.neuramance.com",
+  "fundingUrl": "https://accesstag.neuramance.com/#pricing",
+  "isDesktopOnly": false
+}

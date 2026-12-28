@@ -1,0 +1,228 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import Module from 'node:module';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '..');
+const EXPECTED_WASM_SHA = '2dec28cec395f4f52033eb7b8ca67eb5931001e6a20ba5c013d8edcf1ddcff85';
+
+function loadBuiltPlugin() {
+  const notices = [];
+  const openedModals = [];
+  const mockObsidian = {
+    Plugin: class {
+      constructor(app, manifest) {
+        this.app = app;
+        this.manifest = manifest;
+        this.commands = [];
+      }
+      addRibbonIcon() {}
+      addCommand(cmd) {
+        this.commands.push(cmd);
+      }
+      addSettingTab() {}
+      async loadData() {
+        return {};
+      }
+      async saveData() {}
+    },
+    Modal: class {
+      constructor(app) {
+        this.app = app;
+        this.contentEl = {
+          empty() {},
+          createEl() { return { createEl() { return this; }, createSpan() {}, setAttr() {} }; },
+          createDiv() { return { createEl() { return { setAttr() {} }; } }; },
+        };
+      }
+      open() {
+        openedModals.push(this);
+        this.onOpen();
+      }
+    },
+    PluginSettingTab: class {
+      constructor(app, plugin) {
+        this.app = app;
+        this.plugin = plugin;
+      }
+    },
+    Setting: class {
+      setName() { return this; }
+      setDesc() { return this; }
+      addText() { return this; }
+    },
+    Notice: class {
+      constructor(msg) {
+        notices.push(msg);
+      }
+    },
+  };
+
+  const origLoad = Module._load;
+  Module._load = function patchedLoad(request, parent, isMain) {
+    if (request === 'obsidian') {
+      return mockObsidian;
+    }
+    return origLoad.call(this, request, parent, isMain);
+  };
+  try {
+    const req = Module.createRequire(import.meta.url);
+    const mainPath = path.join(ROOT, 'main.js');
+    delete req.cache[mainPath];
+    const PluginClass = req(mainPath);
+    return { PluginClass, notices, openedModals };
+  } finally {
+    Module._load = origLoad;
+  }
+}
+
+function makeMinimalPdf(body, compressedPayload = null) {
+  const parts = [Buffer.from(`%PDF-1.7\n${body}\n`, 'latin1')];
+  if (compressedPayload) {
+    const z = zlib.deflateSync(Buffer.from(compressedPayload, 'latin1'));
+    parts.push(Buffer.from('10 0 obj\n<< /Filter /FlateDecode >>\nstream\n', 'latin1'));
+    parts.push(z);
+    parts.push(Buffer.from('\nendstream\nendobj\n', 'latin1'));
+  }
+  parts.push(Buffer.from('%%EOF\n', 'latin1'));
+  return Buffer.concat(parts);
+}
+
+test('Built main.js embeds byte-identical 0-import accesstag_kernel.wasm and passes 1,024/1,024 masks + 1,000-call zero-leak', async () => {
+  const { PluginClass } = loadBuiltPlugin();
+  const { engine } = PluginClass;
+  assert.equal(engine.EMBEDDED_WASM_SHA256, EXPECTED_WASM_SHA);
+
+  const plugin = new PluginClass({}, {});
+  const kernel = await plugin.getKernel();
+  assert.equal(kernel.importCount, 0);
+  assert.equal(kernel.sizeBytes, 24689);
+  assert.equal(kernel.sha256, EXPECTED_WASM_SHA);
+
+  for (let mask = 0; mask < 1024; mask += 1) {
+    const res = kernel.gradePdfUa(mask);
+    assert.equal(res.proof_erased, true);
+    assert.equal(res.totality, 'total');
+    assert.ok(res.score >= 0 && res.score <= 100);
+  }
+  assert.equal(kernel.gradePdfUa(1023).score, 100);
+  assert.equal(kernel.gradePdfUa(1023).status, 'pass');
+  assert.equal(kernel.gradePdfUa(1023).critical_ok, true);
+  assert.equal(kernel.gradePdfUa(0).score, 0);
+  assert.equal(kernel.gradePdfUa(0).status, 'fail');
+  assert.equal(kernel.gradePdfUa(0).critical_ok, false);
+
+  const delta = kernel.gradeRemediationDelta(0, 1023);
+  assert.equal(delta.score_delta, 100);
+  assert.equal(delta.improved, true);
+
+  const pagesBefore = kernel.memoryPages();
+  for (let i = 0; i < 1000; i += 1) {
+    kernel.gradePdfUa(i & 1023);
+  }
+  assert.equal(kernel.memoryPages(), pagesBefore);
+});
+
+test('PDF/UA-1 inspector scores compliant, failing, and FlateDecode zlib-compressed PDFs accurately', async () => {
+  const { PluginClass } = loadBuiltPlugin();
+  const plugin = new PluginClass({}, {});
+  const kernel = await plugin.getKernel();
+
+  const compliantPdf = makeMinimalPdf(
+    '1 0 obj << /Type /Catalog /MarkInfo << /Marked true >> /StructTreeRoot 2 0 R /Lang (en-US) /Title (Budget Report) /ViewerPreferences << /DisplayDocTitle true >> /Outlines 3 0 R >> endobj\n'
+    + '2 0 obj << /Type /Page /Tabs /S >> endobj\n'
+    + '3 0 obj << /BaseFont /Helvetica >> endobj\n'
+    + '4 0 obj <x:xmpmeta><pdfuaid:part>1</pdfuaid:part></x:xmpmeta> endobj',
+    'BT /F1 12 Tf (Annual Municipal Budget) Tj ET'
+  );
+  const passRep = await PluginClass.engine.inspectPdfBytes(compliantPdf, kernel, 'budget.pdf');
+  assert.equal(passRep.clauseMask, 1023);
+  assert.equal(passRep.kernelGrade.score, 100);
+  assert.equal(passRep.kernelGrade.status, 'pass');
+  assert.equal(passRep.kernelGrade.critical_ok, true);
+
+  const brokenPdf = makeMinimalPdf('1 0 obj << /Type /Page /S /Figure /BaseFont /CustomFont >> endobj\n2 0 obj << /Type /Page >> endobj');
+  const failRep = await PluginClass.engine.inspectPdfBytes(brokenPdf, kernel, 'scan.pdf');
+  assert.equal(failRep.clauseMask, 0);
+  assert.equal(failRep.kernelGrade.score, 0);
+  assert.equal(failRep.kernelGrade.status, 'fail');
+  assert.equal(failRep.kernelGrade.critical_ok, false);
+});
+
+test('Markdown WCAG 2.2 auditor catches all 6 defect classes while ignoring fenced code blocks, and vault workflow writes report', async () => {
+  const { PluginClass, notices, openedModals } = loadBuiltPlugin();
+  const dirtyMd = [
+    '# Title',
+    '### Skipped Level',
+    '![](diagram.png)',
+    '<img src="chart.png">',
+    'See [click here](https://example.com) or https://example.com/raw',
+    '| Name | |',
+    '| --- | --- |',
+    '| Alice | 100 |',
+    '```markdown',
+    '![](ignored-inside-fence.png)',
+    '### Ignored Heading',
+    '```',
+  ].join('\n');
+
+  const mdRep = PluginClass.engine.auditMarkdownWcag(dirtyMd, 'notes/draft.md');
+  const rules = new Set(mdRep.findings.map((f) => f.rule));
+  assert.ok(rules.has('WCAG-1.3.1-HEADING-SKIP'));
+  assert.ok(rules.has('WCAG-1.1.1-IMG-ALT'));
+  assert.ok(rules.has('WCAG-1.1.1-HTML-IMG'));
+  assert.ok(rules.has('WCAG-2.4.4-LINK-TEXT'));
+  assert.ok(rules.has('WCAG-2.4.4-BARE-URL'));
+  assert.ok(rules.has('WCAG-1.3.1-EMPTY-TABLE-HDR'));
+  assert.equal(mdRep.findings.length, 6);
+
+  const createdFiles = new Map();
+  const samplePdf = makeMinimalPdf('1 0 obj << /Type /Page >> endobj');
+  const pdfFile = { path: 'docs/notice.pdf', extension: 'pdf' };
+  const mdFile = { path: 'notes/draft.md', extension: 'md' };
+
+  const mockApp = {
+    workspace: { getActiveFile: () => pdfFile },
+    vault: {
+      getFiles: () => [pdfFile, mdFile],
+      readBinary: async () => samplePdf.buffer.slice(samplePdf.byteOffset, samplePdf.byteOffset + samplePdf.byteLength),
+      read: async () => dirtyMd,
+      getAbstractFileByPath: (p) => createdFiles.get(p) || null,
+      create: async (p, content) => { createdFiles.set(p, content); },
+      modify: async (p, content) => { createdFiles.set(p, content); },
+    },
+  };
+
+  const plugin = new PluginClass(mockApp, {});
+  await plugin.onload();
+  assert.equal(plugin.commands.length, 3);
+  await plugin.auditActiveFile();
+  assert.equal(openedModals.length, 1);
+
+  const vaultRes = await plugin.auditVault();
+  assert.equal(vaultRes.pdfReports.length, 1);
+  assert.equal(vaultRes.mdReports.length, 1);
+  const reportText = createdFiles.get('AccessTag-ADA-Audit-Report.md');
+  assert.ok(reportText.includes('docs/notice.pdf'));
+  assert.ok(reportText.includes('notes/draft.md'));
+  assert.ok(notices.some((n) => n.includes('AccessTag audited 1 PDF(s)')));
+});
+
+test('Obsidian manifest, versions.json, and live Stripe /go/ CTA funnel endpoints pass strict checks', async () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf-8'));
+  const versions = JSON.parse(fs.readFileSync(path.join(ROOT, 'versions.json'), 'utf-8'));
+  assert.equal(manifest.id, 'accesstag-ada-auditor');
+  assert.equal(manifest.version, '1.0.0');
+  assert.equal(manifest.isDesktopOnly, false);
+  assert.equal(versions['1.0.0'], manifest.minAppVersion);
+
+  for (const key of ['singleDoc', 'agencyPack', 'agencyMonthly']) {
+    const url = loadBuiltPlugin().PluginClass.engine.ALLOWED_CTA_URLS[key];
+    const resp = await fetch(url, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(10000) });
+    assert.equal(resp.status, 302, `Expected HTTP 302 from ${url}, got ${resp.status}`);
+  }
+});

@@ -1,0 +1,11 @@
+{
+  "name": "obsidian-accesstag-ada-auditor",
+  "version": "1.0.0",
+  "description": "Obsidian Community Plugin for local offline ISO 14289-1 PDF/UA-1 and WCAG 2.2 AA auditing with embedded 0-import Wasm64 Idris 2 formal kernel.",
+  "main": "main.js",
+  "license": "MIT",
+  "scripts": {
+    "build": "python3 scripts/build_plugin.py",
+    "test": "node --test test/test_plugin.mjs"
+  }
+}
