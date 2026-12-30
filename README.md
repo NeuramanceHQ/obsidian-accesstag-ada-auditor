@@ -1,14 +1,16 @@
 # AccessTag ADA PDF & WCAG Auditor for Obsidian
 
-100% local, offline, zero-login **ISO 14289-1 (PDF/UA-1)** and **WCAG 2.2 AA** accessibility auditor for Obsidian vaults (Desktop and Mobile).
+100% local, offline, zero-login **PDF/UA-1 (ISO 14289-1) structural pre-check** and **Markdown WCAG 2.2** linter for Obsidian vaults (Desktop and Mobile).
 
-Powered by an embedded **`0`-import `%default total` Idris 2 Wasm64 formal verification kernel** (`accesstag_kernel.wasm`, `24,689 B`) bundled directly inside `main.js`. Your PDFs and notes never leave your device.
+PDF clause grading over the extracted 10-clause bitmask runs inside an embedded `0`-import `%default total` Idris 2 Wasm64 kernel (`accesstag_kernel.wasm`, `24,689 B`) bundled directly inside `main.js`. Your PDFs and notes never leave your device.
+
+> **Scope:** Automated structural pre-check only. Passing these checks does **not** guarantee full PDF/UA or WCAG conformance and does **not** replace full `veraPDF` validation or manual keyboard and screen-reader testing.
 
 ## Features
 
-- **Local PDF/UA-1 Structural Audit (10 ISO 14289-1 Clauses):** Checks `/MarkInfo /Marked true`, `/StructTreeRoot`, `/Lang`, `/Title` + `/DisplayDocTitle`, `pdfuaid:part` XMP metadata, `/Outlines` bookmarks, `/Figure` `/Alt` text, searchable text layer (`BT...Tj/TJ` or `/ActualText`), embedded fonts, and `/Tabs /S` tab order — including native `DecompressionStream('deflate')` inspection of compressed FlateDecode PDF streams and SHA-256 tamper-evident receipts.
-- **Markdown WCAG 2.2 AA Note Linter:** Detects missing image alt text (`![](...)` and `<img ...>`), skipped heading levels (`H1 -> H3`), vague link labels (`click here`, `read more`), raw unlabeled URLs, and empty Markdown table headers while cleanly ignoring fenced code blocks.
-- **Vault-Wide ADA Title II Readiness Report:** Generates a structured Markdown compliance report note inside your vault with clause-by-clause scores, line numbers, SHA-256 file hashes, and remediation guidance ahead of the April 26, 2027 DOJ ADA Title II deadline.
+- **Object-Aware PDF/UA-1 Structural Pre-Check (10 ISO 14289-1 Properties):** Parses PDF indirect objects, dictionaries, arrays, object streams (`/ObjStm`), and FlateDecode streams (via `DecompressionStream('deflate')`) while ignoring `%` comments and rejecting malformed PDFs (missing `%PDF-`, missing `%%EOF`, zero valid indirect objects, or unterminated objects/streams). Checks Catalog `/MarkInfo << /Marked true >>`, Catalog `/StructTreeRoot`, Catalog `/Lang`, Document `/Title` + Catalog `/ViewerPreferences << /DisplayDocTitle true >>`, Catalog `/Metadata` XMP `pdfuaid:part`, Catalog `/Outlines` for multi-page documents, per-`/Figure` `/Alt` (or `/ActualText`), resolved Page `/Contents` text operators (`BT ... Tj/TJ ... ET`) or `/ActualText`, per-font embedding (`/FontDescriptor` -> `/FontFile[23]` stream) for non-Standard-14 fonts, and per-Page `/Tabs /S`.
+- **Markdown WCAG 2.2 Note Linter (6 Checks):** Detects missing image alt text (`![](...)` and parsed `<img ...>` `alt` attributes), skipped heading levels (`H1 -> H3`), vague link labels (`click here`, `read more`), raw unlabeled URLs, and empty Markdown table headers while ignoring fenced code blocks.
+- **Vault-Wide Structural Report:** Generates a Markdown pre-check report note inside your vault with clause-by-clause scores, line numbers, SHA-256 file hashes, and remediation guidance.
 - **Desktop & Mobile Compatible (`isDesktopOnly: false`):** Zero external binaries, zero npm runtime dependencies, zero network telemetry.
 
 ## Commands
@@ -24,6 +26,6 @@ python3 scripts/build_plugin.py
 npm test
 ```
 
-## Bulk PDF Remediation & Signed Compliance Certificates
+## Optional Hosted PDF Remediation
 
-Need automated PDF/UA tagging, remediation, or agency-wide compliance passes? Visit [https://accesstag.neuramance.com/#pricing](https://accesstag.neuramance.com/#pricing).
+Optional hosted PDF/UA remediation tooling is available at [https://accesstag.neuramance.com/#pricing](https://accesstag.neuramance.com/#pricing).

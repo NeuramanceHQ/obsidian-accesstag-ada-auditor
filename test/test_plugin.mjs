@@ -84,7 +84,7 @@ function makeMinimalPdf(body, compressedPayload = null) {
   const parts = [Buffer.from(`%PDF-1.7\n${body}\n`, 'latin1')];
   if (compressedPayload) {
     const z = zlib.deflateSync(Buffer.from(compressedPayload, 'latin1'));
-    parts.push(Buffer.from('10 0 obj\n<< /Filter /FlateDecode >>\nstream\n', 'latin1'));
+    parts.push(Buffer.from(`10 0 obj\n<< /Filter /FlateDecode /Length ${z.length} >>\nstream\n`, 'latin1'));
     parts.push(z);
     parts.push(Buffer.from('\nendstream\nendobj\n', 'latin1'));
   }
@@ -133,10 +133,13 @@ test('PDF/UA-1 inspector scores compliant, failing, and FlateDecode zlib-compres
   const kernel = await plugin.getKernel();
 
   const compliantPdf = makeMinimalPdf(
-    '1 0 obj << /Type /Catalog /MarkInfo << /Marked true >> /StructTreeRoot 2 0 R /Lang (en-US) /Title (Budget Report) /ViewerPreferences << /DisplayDocTitle true >> /Outlines 3 0 R >> endobj\n'
-    + '2 0 obj << /Type /Page /Tabs /S >> endobj\n'
-    + '3 0 obj << /BaseFont /Helvetica >> endobj\n'
-    + '4 0 obj <x:xmpmeta><pdfuaid:part>1</pdfuaid:part></x:xmpmeta> endobj',
+    '1 0 obj << /Type /Catalog /MarkInfo << /Marked true >> /StructTreeRoot 2 0 R /Lang (en-US) /Title (Budget Report) /ViewerPreferences << /DisplayDocTitle true >> /Outlines 3 0 R /Metadata 4 0 R /Pages 5 0 R >> endobj\n'
+    + '2 0 obj << /Type /StructTreeRoot /K [ << /S /Figure /Alt (Budget chart) >> ] >> endobj\n'
+    + '3 0 obj << /Type /Outlines /Count 1 >> endobj\n'
+    + '4 0 obj << /Type /Metadata /Subtype /XML >> stream\n<x:xmpmeta><pdfuaid:part>1</pdfuaid:part></x:xmpmeta>\nendstream endobj\n'
+    + '5 0 obj << /Type /Pages /Kids [6 0 R] /Count 1 >> endobj\n'
+    + '6 0 obj << /Type /Page /Tabs /S /Contents 10 0 R /Resources << /Font << /F1 7 0 R >> >> >> endobj\n'
+    + '7 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj',
     'BT /F1 12 Tf (Annual Municipal Budget) Tj ET'
   );
   const passRep = await PluginClass.engine.inspectPdfBytes(compliantPdf, kernel, 'budget.pdf');
@@ -153,13 +156,76 @@ test('PDF/UA-1 inspector scores compliant, failing, and FlateDecode zlib-compres
   assert.equal(failRep.kernelGrade.critical_ok, false);
 });
 
-test('Markdown WCAG 2.2 auditor catches all 6 defect classes while ignoring fenced code blocks, and vault workflow writes report', async () => {
+test('Rejects malformed PDFs and prevents comment, Figure/Alt, Font, and Page Tabs false accepts', async () => {
+  const { PluginClass } = loadBuiltPlugin();
+  const plugin = new PluginClass({}, {});
+  const kernel = await plugin.getKernel();
+
+  const commentOnlyPdf = Buffer.from(
+    '%PDF-1.7\n'
+    + '% /MarkInfo << /Marked true >> /StructTreeRoot /Lang (en) /Title (Test) /DisplayDocTitle true pdfuaid:part=1 /Type /Page /S /Figure /Alt (Comment only) BT (Comment only) Tj ET /Tabs /S\n'
+    + '%%EOF\n',
+    'latin1'
+  );
+  await assert.rejects(() => PluginClass.engine.inspectPdfBytes(commentOnlyPdf, kernel, 'comment-only.pdf'), /Malformed PDF/);
+
+  const missingEof = Buffer.from('%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n', 'latin1');
+  await assert.rejects(() => PluginClass.engine.inspectPdfBytes(missingEof, kernel, 'no-eof.pdf'), /Malformed PDF/);
+
+  const unclosedDict = Buffer.from('%PDF-1.7\n1 0 obj << /Type /Catalog\n%%EOF\n', 'latin1');
+  await assert.rejects(() => PluginClass.engine.inspectPdfBytes(unclosedDict, kernel, 'unclosed.pdf'), /Malformed PDF/);
+
+  const commentInjectedShell = makeMinimalPdf(
+    '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n'
+    + '2 0 obj << /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >> endobj\n'
+    + '3 0 obj << /Type /Page >> endobj\n'
+    + '4 0 obj << /Type /Page >> endobj\n'
+    + '% /MarkInfo << /Marked true >> /StructTreeRoot /Lang (en) /Title (Test) /DisplayDocTitle true pdfuaid:part=1 /S /Figure /Alt (Comment only) BT (Comment only) Tj ET /Tabs /S /Outlines'
+  );
+  const shellRep = await PluginClass.engine.inspectPdfBytes(commentInjectedShell, kernel, 'shell.pdf');
+  const shellById = new Map(shellRep.clauses.map((c) => [c.id, c.passed]));
+  assert.equal(shellRep.kernelGrade.critical_ok, false);
+  for (const id of [
+    'iso_14289_marked',
+    'iso_14289_struct_tree',
+    'iso_14289_lang',
+    'iso_14289_title_display',
+    'iso_14289_xmp_pdfua',
+    'iso_14289_bookmarks',
+    'iso_14289_text_layer',
+    'iso_14289_tab_order',
+  ]) {
+    assert.equal(shellById.get(id), false, `Expected comment-spoofed clause ${id} to fail`);
+  }
+
+  const mixedDefectPdf = makeMinimalPdf(
+    '1 0 obj << /Type /Catalog /MarkInfo << /Marked true >> /StructTreeRoot 2 0 R /Lang (en-US) /Title (Mixed) /ViewerPreferences << /DisplayDocTitle true >> /Outlines 3 0 R /Metadata 4 0 R /Pages 5 0 R >> endobj\n'
+    + '2 0 obj << /Type /StructTreeRoot /K [ << /S /Figure /Alt (Chart A) >> << /S /Figure >> << /S /P /Alt (Decoy) >> ] >> endobj\n'
+    + '3 0 obj << /Type /Outlines /Count 2 >> endobj\n'
+    + '4 0 obj << /Type /Metadata /Subtype /XML >> stream\n<x:xmpmeta><pdfuaid:part>1</pdfuaid:part></x:xmpmeta>\nendstream endobj\n'
+    + '5 0 obj << /Type /Pages /Kids [6 0 R 7 0 R] /Count 2 >> endobj\n'
+    + '6 0 obj << /Type /Page /Tabs /S /Contents 10 0 R /Resources << /Font << /F1 8 0 R /F2 11 0 R >> >> >> endobj\n'
+    + '7 0 obj << /Type /Page /Contents 10 0 R >> endobj\n'
+    + '8 0 obj << /Type /Font /Subtype /TrueType /BaseFont /EmbeddedCustom /FontDescriptor 9 0 R >> endobj\n'
+    + '9 0 obj << /Type /FontDescriptor /FontName /EmbeddedCustom /FontFile2 12 0 R >> endobj\n'
+    + '11 0 obj << /Type /Font /Subtype /TrueType /BaseFont /UnembeddedCustom >> endobj\n'
+    + '12 0 obj << /Length 4 >> stream\nTTF0\nendstream endobj',
+    'BT /F1 12 Tf (Hello) Tj ET'
+  );
+  const mixedRep = await PluginClass.engine.inspectPdfBytes(mixedDefectPdf, kernel, 'mixed.pdf');
+  const mixedById = new Map(mixedRep.clauses.map((c) => [c.id, c.passed]));
+  assert.equal(mixedById.get('iso_14289_alt_text'), false);
+  assert.equal(mixedById.get('iso_14289_fonts'), false);
+  assert.equal(mixedById.get('iso_14289_tab_order'), false);
+});
+
+test('Markdown WCAG 2.2 auditor catches all 6 defect classes including data-alt spoof while ignoring fenced code blocks', async () => {
   const { PluginClass, notices, openedModals } = loadBuiltPlugin();
   const dirtyMd = [
     '# Title',
     '### Skipped Level',
     '![](diagram.png)',
-    '<img src="chart.png">',
+    '<img src="chart.png" data-alt="Not an alt attribute">',
     'See [click here](https://example.com) or https://example.com/raw',
     '| Name | |',
     '| --- | --- |',
