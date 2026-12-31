@@ -246,6 +246,33 @@ test('Markdown WCAG 2.2 auditor catches all 6 defect classes including data-alt 
   assert.ok(rules.has('WCAG-1.3.1-EMPTY-TABLE-HDR'));
   assert.equal(mdRep.findings.length, 6);
 
+  const missingAltRep = PluginClass.engine.auditMarkdownWcag('<img src="chart.png">', 'missing.md');
+  assert.equal(missingAltRep.passed, false);
+  assert.equal(missingAltRep.errorCount, 1);
+  assert.equal(missingAltRep.score, 85);
+  assert.equal(missingAltRep.findings[0].rule, 'WCAG-1.1.1-HTML-IMG');
+
+  const dataAltRep = PluginClass.engine.auditMarkdownWcag('<img src="chart.png" data-alt="Not alt">', 'data-alt.md');
+  assert.equal(dataAltRep.passed, false);
+  assert.equal(dataAltRep.errorCount, 1);
+  assert.equal(dataAltRep.score, 85);
+  assert.equal(dataAltRep.findings[0].rule, 'WCAG-1.1.1-HTML-IMG');
+
+  const emptyAltRep = PluginClass.engine.auditMarkdownWcag('<img src="divider.png" alt="">', 'decorative.md');
+  assert.equal(emptyAltRep.passed, true);
+  assert.equal(emptyAltRep.errorCount, 0);
+  assert.equal(emptyAltRep.warningCount, 0);
+  assert.equal(emptyAltRep.score, 100);
+  assert.equal(emptyAltRep.findings.length, 1);
+  assert.equal(emptyAltRep.findings[0].rule, 'WCAG-1.1.1-HTML-IMG-DECORATIVE');
+  assert.equal(emptyAltRep.findings[0].severity, 'info');
+
+  const nonemptyAltRep = PluginClass.engine.auditMarkdownWcag('<img src="logo.png" alt="Neuramance logo">', 'nonempty.md');
+  assert.equal(nonemptyAltRep.passed, true);
+  assert.equal(nonemptyAltRep.errorCount, 0);
+  assert.equal(nonemptyAltRep.score, 100);
+  assert.equal(nonemptyAltRep.findings.length, 0);
+
   const createdFiles = new Map();
   const samplePdf = makeMinimalPdf('1 0 obj << /Type /Page >> endobj');
   const pdfFile = { path: 'docs/notice.pdf', extension: 'pdf' };

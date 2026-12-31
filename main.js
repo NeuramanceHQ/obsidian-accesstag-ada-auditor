@@ -1225,14 +1225,21 @@ function auditMarkdownWcag(markdownText, filePath = 'note.md') {
     const htmlImgs = raw.match(/<img\b[^>]*>/gi) || [];
     for (const tag of htmlImgs) {
       const attrs = parseHtmlTagAttributes(tag);
-      const altVal = attrs.get('alt');
-      if (!altVal) {
+      if (!attrs.has('alt')) {
         findings.push({
           rule: 'WCAG-1.1.1-HTML-IMG',
           severity: 'error',
           file: filePath,
           line: lineNo,
-          message: 'Raw HTML <img> tag is missing a non-empty alt attribute.',
+          message: 'Raw HTML <img> tag is missing an alt attribute.',
+        });
+      } else if (attrs.get('alt') === '') {
+        findings.push({
+          rule: 'WCAG-1.1.1-HTML-IMG-DECORATIVE',
+          severity: 'info',
+          file: filePath,
+          line: lineNo,
+          message: 'Raw HTML <img> has explicit empty alt="" (valid for decorative images per W3C WAI); verify image is decorative.',
         });
       }
     }
