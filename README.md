@@ -2,7 +2,7 @@
 
 100% local, offline, zero-login **PDF/UA-1 (ISO 14289-1) structural pre-check** and **Markdown WCAG 2.2** linter for Obsidian vaults (Desktop and Mobile).
 
-PDF clause grading over the extracted 10-clause bitmask runs inside an embedded `0`-import `%default total` Idris 2 Wasm64 kernel (`accesstag_kernel.wasm`, `24,689 B`) bundled directly inside `main.js`. Your PDFs and notes never leave your device.
+PDF clause grading over the extracted 10-clause bitmask runs inside an embedded `0`-import zero-GMP `0BSD` `%default total` Idris 2 Wasm64 kernel (`accesstag_kernel.wasm`, `66,245 B`, `idris-llvm f78178b2`) bundled directly inside `main.js`. Your PDFs and notes never leave your device.
 
 > **Scope:** Automated structural pre-check only. Passing these checks does **not** guarantee full PDF/UA or WCAG conformance and does **not** replace full `veraPDF` validation or manual keyboard and screen-reader testing.
 
@@ -28,4 +28,6 @@ npm test
 
 ## Optional Hosted PDF Remediation
 
-Optional hosted PDF/UA remediation tooling is available at [https://accesstag.neuramance.com/#pricing](https://accesstag.neuramance.com/#pricing).
+- **$19 30-Day Instant Pass (Stripe — one-time, zero auto-renewal):** [https://accesstag.neuramance.com/go/pass](https://accesstag.neuramance.com/go/pass)
+- **$19 9-in-1 All-Access Pass (unlocks AccessTag + all 9 Neuramance APIs/MCP & 14 OpenVSX extensions):** [https://verify.neuramance.com/go/pass](https://verify.neuramance.com/go/pass) ([Whop](https://verify.neuramance.com/go/all-access))
+- **Hosted PDF/UA Remediation & Pricing:** [https://accesstag.neuramance.com/#pricing](https://accesstag.neuramance.com/#pricing)

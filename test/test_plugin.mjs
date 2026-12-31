@@ -8,7 +8,7 @@ import zlib from 'node:zlib';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
-const EXPECTED_WASM_SHA = '2dec28cec395f4f52033eb7b8ca67eb5931001e6a20ba5c013d8edcf1ddcff85';
+const EXPECTED_WASM_SHA = 'f1264e5bb0af45add2753ff88804147b8991be8e13e9590def4a3f19d9631730';
 
 function loadBuiltPlugin() {
   const notices = [];
@@ -100,7 +100,7 @@ test('Built main.js embeds byte-identical 0-import accesstag_kernel.wasm and pas
   const plugin = new PluginClass({}, {});
   const kernel = await plugin.getKernel();
   assert.equal(kernel.importCount, 0);
-  assert.equal(kernel.sizeBytes, 24689);
+  assert.equal(kernel.sizeBytes, 66245);
   assert.equal(kernel.sha256, EXPECTED_WASM_SHA);
 
   for (let mask = 0; mask < 1024; mask += 1) {

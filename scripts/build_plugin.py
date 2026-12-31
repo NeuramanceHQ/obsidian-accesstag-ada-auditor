@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-EXPECTED_WASM_SHA256 = "2dec28cec395f4f52033eb7b8ca67eb5931001e6a20ba5c013d8edcf1ddcff85"
+EXPECTED_WASM_SHA256 = "f1264e5bb0af45add2753ff88804147b8991be8e13e9590def4a3f19d9631730"
 
 
 def main() -> None:
